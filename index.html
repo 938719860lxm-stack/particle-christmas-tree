@@ -64,16 +64,15 @@
   #webcam { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); opacity: .85; }
   #debug-info { position: absolute; bottom: 5px; left: 6px; right: 6px; color: rgba(236,208,138,.9); font-size: 10px; letter-spacing: 1px; }
   #webcam-wrapper.cam-on { display: block; }
-  #cam-tip { position: absolute; left: 50%; transform: translateX(-50%); top: clamp(118px, 17vh, 170px); z-index: 11;
-    max-width: min(88vw, 460px); width: max-content; padding: 9px 16px; border-radius: 14px; text-align: center;
-    background: rgba(14,10,4,.82); border: 1px solid rgba(230,196,106,.6); color: #f3dc9c; font-size: 13px; line-height: 1.6; letter-spacing: .5px;
-    box-shadow: 0 0 22px rgba(0,0,0,.55), 0 0 14px rgba(232,190,90,.18); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-    pointer-events: auto; transition: opacity .35s; }
-  #cam-tip b { color: #fff1c4; }
-  #cam-tip.warn { border-color: rgba(255,140,110,.75); color: #ffd9c8; }
-  #cam-tip.ok { border-color: rgba(150,220,150,.7); }
-  #cam-tip.hide { opacity: 0; pointer-events: none; }
-  @media (max-width: 720px), (max-aspect-ratio: 4/5) { #cam-tip { top: clamp(104px, 15vh, 140px); font-size: 12.5px; padding: 8px 12px; } }
+  #cam-tip { position: absolute; left: 0; right: 0; top: clamp(118px, 17.5vh, 170px); z-index: 11;
+    padding: 0 18px; text-align: center; background: none; border: 0; box-shadow: none;
+    color: rgba(226,196,122,.5); font-size: 11px; line-height: 1.6; letter-spacing: 1px; font-weight: 300;
+    text-shadow: 0 0 6px rgba(0,0,0,.6); pointer-events: none; transition: opacity .6s; }
+  #cam-tip b { font-weight: 400; color: rgba(236,208,138,.62); }
+  #cam-tip.warn { color: rgba(236,196,160,.6); }
+  #cam-tip.ok { color: rgba(214,222,170,.55); }
+  #cam-tip.hide { opacity: 0; }
+  @media (max-width: 720px), (max-aspect-ratio: 4/5) { #cam-tip { top: clamp(116px, 16.5vh, 150px); font-size: 10.5px; letter-spacing: .5px; } }
   .ui-hidden { opacity: 0 !important; pointer-events: none !important; }
 
   @media (max-width: 720px), (max-aspect-ratio: 4/5) {
@@ -120,7 +119,7 @@
     <button type="button" class="mode-btn" id="btn-cam">📷 开手势</button>
   </div>
 </div>
-<div id="cam-tip">📷 <b>想用手势控制？</b>点下方「📷 开手势」，在弹窗里点「允许」使用摄像头。<br>不用手势也没关系，下方按钮一样能玩</div>
+<div id="cam-tip">想用手势控制，点下方「📷 开手势」并允许摄像头</div>
 <div id="webcam-wrapper"><video id="webcam" autoplay playsinline muted></video><div id="debug-info">摄像头初始化中…</div></div>
 
 <script type="module">
@@ -724,7 +723,7 @@ function setCamTip(html, kind = '', autoHideMs = 0) {
   camTip.innerHTML = html; camTip.className = kind; camTip.classList.remove('hide');
   if (autoHideMs) camTipTimer = setTimeout(() => camTip.classList.add('hide'), autoHideMs);
 }
-const TIP_INTRO = '📷 <b>想用手势控制？</b>点下方「📷 开手势」，在弹窗里点「允许」使用摄像头。<br>不用手势也没关系，下方按钮一样能玩';
+const TIP_INTRO = '想用手势控制，点下方「📷 开手势」并允许摄像头';
 let camState = 'idle'; // idle | starting | on | denied | unavailable
 let camStream = null;
 function setCamBtn() {
@@ -738,18 +737,18 @@ function stopCamera() {
   camWrap.classList.remove('cam-on');
 }
 camBtn.addEventListener('click', () => {
-  if (camState === 'starting') { setCamTip('📷 <b>正在打开摄像头…</b><br>如果弹出窗口，请点「允许」', ''); return; }
+  if (camState === 'starting') { setCamTip('正在打开摄像头，弹出窗口请点「允许」'); return; }
   if (camState === 'on') {
     gestureEnabled = !gestureEnabled;
     camWrap.style.opacity = gestureEnabled ? 1 : 0.25;
-    if (!gestureEnabled) { STATE.hand.detected = false; setCamTip('📷 手势已关闭，可以用下方按钮玩。再点「📷 手势关」可重新打开', '', 4000); }
-    else setCamTip('📷 手势已开启，伸出手试试：✊ 聚成树 · 🖐️ 散成星云 · 🤏 放大照片', 'ok', 5000);
+    if (!gestureEnabled) { STATE.hand.detected = false; setCamTip('手势已关闭，可继续用下方按钮', '', 4000); }
+    else setCamTip('手势已开启：✊ 聚成树 · 🖐️ 散成星云 · 🤏 放大照片', 'ok', 5000);
     setCamBtn(); return;
   }
   // idle / denied / unavailable：立刻给出反馈，再去请求
   gestureEnabled = true;
   camState = 'starting'; setCamBtn();
-  setCamTip('📷 <b>正在打开摄像头…</b><br>如果弹出窗口，请点「允许」');
+  setCamTip('正在打开摄像头，弹出窗口请点「允许」');
   startGestures();
 });
 window.addEventListener('keydown', e => { const k = e.key.toLowerCase();
@@ -786,7 +785,7 @@ function prepareModel() {
   })().catch(e => { mpReady = null; throw e; });
   return mpReady;
 }
-const DENIED_TIP = '🚫 <b>摄像头没有被允许</b><br>请点浏览器地址栏旁的「锁 / ⓘ / 设置」图标 → 权限（网站设置）→ 摄像头 → 允许，然后<b>再点一次「📷 开手势」</b>。<br>不用手势也没关系，下方按钮一样能玩';
+const DENIED_TIP = '摄像头未允许：在浏览器地址栏旁的设置 / 权限里允许摄像头，再点「📷 开手势」';
 async function startGestures() {
   video = document.getElementById('webcam');
   try {
@@ -800,16 +799,16 @@ async function startGestures() {
     const showCam = () => { if (video.srcObject && video.readyState >= 2) camWrap.classList.add('cam-on'); };
     video.addEventListener('playing', showCam); video.addEventListener('loadeddata', showCam); showCam();
     stream.getVideoTracks().forEach(tr => tr.addEventListener('ended', () => { camWrap.classList.remove('cam-on'); }));
-    setCamTip('📷 摄像头已打开，<b>正在准备手势识别…</b>');
+    setCamTip('摄像头已打开，正在准备手势识别…');
     try { handLandmarker = await modelP; }
     catch (e) {
       camState = 'unavailable'; gestureEnabled = false; stopCamera(); setCamBtn();
-      setCamTip('⚠️ 手势识别加载失败，请检查网络后<b>再点一次「📷 开手势」</b>。<br>下方按钮一样能玩', 'warn');
+      setCamTip('手势识别加载失败，请检查网络后再点「📷 开手势」，也可直接用下方按钮', 'warn');
       return;
     }
     camState = 'on'; gestureEnabled = true; setCamBtn();
     debugInfo.innerText = '摄像头已开启，伸出手试试';
-    setCamTip('✅ <b>摄像头已开启</b>，伸出手试试：✊ 握拳聚成树 · 🖐️ 张掌散成星云 · 🤏 捏合放大照片', 'ok', 6000);
+    setCamTip('摄像头已开启：✊ 握拳聚成树 · 🖐️ 张掌散成星云 · 🤏 捏合放大照片', 'ok', 6000);
     if (!predictRunning) { predictRunning = true; predictLoop(); }
   } catch (e) {
     console.warn('摄像头不可用：', e.name, e.message);
@@ -818,13 +817,13 @@ async function startGestures() {
     if (/NotAllowed|Permission|Security/i.test(n) && n !== 'InsecureError') {
       camState = 'denied'; setCamTip(DENIED_TIP, 'warn');
     } else if (/NotFound|DevicesNotFound|Overconstrained/i.test(n)) {
-      camState = 'unavailable'; setCamTip('📷 <b>没有找到可用的摄像头</b><br>可以用下方按钮玩：✊ 聚成树 · 🖐️ 散成星云 · 🤏 放大照片', 'warn');
+      camState = 'unavailable'; setCamTip('没有找到可用的摄像头，可直接用下方按钮', 'warn');
     } else if (/NotReadable|TrackStart|AbortError/i.test(n)) {
-      camState = 'denied'; setCamTip('⚠️ <b>摄像头被其他应用占用或无法启动</b><br>请关闭其他正在用摄像头的应用，<b>再点一次「📷 开手势」</b>。下方按钮一样能玩', 'warn');
+      camState = 'denied'; setCamTip('摄像头被占用或无法启动，关闭其他用摄像头的应用后再点「📷 开手势」', 'warn');
     } else if (n === 'InsecureError') {
-      camState = 'unavailable'; setCamTip('📷 当前打开方式不能用摄像头（需要 https 链接）。<br>可以用下方按钮玩', 'warn');
+      camState = 'unavailable'; setCamTip('当前打开方式不能用摄像头，可直接用下方按钮', 'warn');
     } else {
-      camState = 'denied'; setCamTip('⚠️ <b>摄像头没有打开</b>（' + (e.message || n) + '）<br>请<b>再点一次「📷 开手势」</b>，并在弹窗里点「允许」。下方按钮一样能玩', 'warn');
+      camState = 'denied'; setCamTip('摄像头没有打开，请再点「📷 开手势」并允许，也可直接用下方按钮', 'warn');
     }
     gestureEnabled = false; setCamBtn();
   }
