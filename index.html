@@ -724,12 +724,13 @@ function setCamTip(html, kind = '', autoHideMs = 0) {
   if (autoHideMs) camTipTimer = setTimeout(() => camTip.classList.add('hide'), autoHideMs);
 }
 const TIP_INTRO = '想用手势控制，点下方「📷 开手势」并允许摄像头';
-let camState = 'idle'; // idle | starting | on | denied | unavailable
+let camState = 'idle'; // idle | starting | camonly(摄像头已开、模型未就绪) | on | denied | unavailable
 let camStream = null;
 function setCamBtn() {
   const on = camState === 'on' && gestureEnabled;
   camBtn.classList.toggle('active', on);
-  camBtn.textContent = camState === 'starting' ? '📷 打开中…' : on ? '📷 手势开' : camState === 'on' ? '📷 手势关' : '📷 开手势';
+  camBtn.textContent = camState === 'starting' ? '📷 打开中…' : on ? '📷 手势开' : camState === 'on' ? '📷 手势关'
+    : camState === 'camonly' ? (modelState === 'failed' ? '📷 重试手势' : '📷 加载中…') : '📷 开手势';
 }
 function stopCamera() {
   if (camStream) camStream.getTracks().forEach(t => t.stop());
@@ -738,6 +739,12 @@ function stopCamera() {
 }
 camBtn.addEventListener('click', () => {
   if (camState === 'starting') { setCamTip('正在打开摄像头，弹出窗口请点「允许」'); return; }
+  if (camState === 'camonly') {
+    // 摄像头已经开着，只重试手势模型
+    if (modelState === 'failed') { setCamTip(MODEL_LOADING_TIP(1)); prepareModel().catch(() => {}); setCamBtn(); }
+    else setCamTip(MODEL_LOADING_TIP(modelAttempt || 1));
+    return;
+  }
   if (camState === 'on') {
     gestureEnabled = !gestureEnabled;
     camWrap.style.opacity = gestureEnabled ? 1 : 0.25;
@@ -772,44 +779,70 @@ window.addEventListener('resize', fit);
 // ================= 手势（MediaPipe，本地加载，失败不影响画面）=================
 function withTimeout(p, ms, msg) { return Promise.race([Promise.resolve(p), new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]); }
 let handLandmarker = null, video = null, lastVideoTime = -1, pending = null, pendingCount = 0;
-// 预先在后台加载手势模型，点按钮时就不用再等
-let mpReady = null;
+// 手势模型（本地 libs/mediapipe，不走外网）：后台加载，失败自动重试，失败也不关摄像头
+let mpReady = null, modelState = 'idle', modelAttempt = 0; // modelState: idle | loading | ready | failed
+const MODEL_TRIES = 4;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const MODEL_FAIL_TIP = '摄像头已开，但手势模型加载失败，请检查网络或稍后重试；下方按钮仍可用';
+const MODEL_LOADING_TIP = n => `摄像头已开，正在加载手势模型…${n > 1 ? `（第 ${n}/${MODEL_TRIES} 次）` : ''}`;
+async function loadModelOnce() {
+  const mp = await withTimeout(import('@mediapipe/tasks-vision'), 90000, '手势库加载超时');
+  const vision = await withTimeout(mp.FilesetResolver.forVisionTasks('./libs/mediapipe/wasm'), 120000, '手势库加载超时');
+  const opts = d => ({ baseOptions: { modelAssetPath: './libs/mediapipe/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 1 });
+  try { return await withTimeout(mp.HandLandmarker.createFromOptions(vision, opts('GPU')), 90000, '模型加载超时'); }
+  catch (e) { console.warn('GPU 手势模型失败，改用 CPU：', e && e.message); return await withTimeout(mp.HandLandmarker.createFromOptions(vision, opts('CPU')), 90000, '模型加载超时'); }
+}
+function cameraLive() { return !!(camStream && camStream.getVideoTracks().some(t => t.readyState === 'live')); }
 function prepareModel() {
   if (mpReady) return mpReady;
+  modelState = 'loading';
   mpReady = (async () => {
-    const mp = await withTimeout(import('@mediapipe/tasks-vision'), 20000, '手势库加载超时');
-    const vision = await withTimeout(mp.FilesetResolver.forVisionTasks('./libs/mediapipe/wasm'), 20000, '手势库加载超时');
-    const opts = d => ({ baseOptions: { modelAssetPath: './libs/mediapipe/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 1 });
-    try { return await withTimeout(mp.HandLandmarker.createFromOptions(vision, opts('GPU')), 20000, '模型加载超时'); }
-    catch (_) { return await withTimeout(mp.HandLandmarker.createFromOptions(vision, opts('CPU')), 20000, '模型加载超时'); }
-  })().catch(e => { mpReady = null; throw e; });
+    let lastErr;
+    for (let k = 1; k <= MODEL_TRIES; k++) {
+      modelAttempt = k;
+      if (cameraLive() && camState !== 'on') setCamTip(MODEL_LOADING_TIP(k));
+      try {
+        const hl = await loadModelOnce();
+        handLandmarker = hl; modelState = 'ready';
+        return hl;
+      } catch (e) { lastErr = e; console.warn(`手势模型第 ${k} 次加载失败：`, e && e.message); if (k < MODEL_TRIES) await sleep(1500 * k); }
+    }
+    throw lastErr || new Error('手势模型加载失败');
+  })().catch(e => { mpReady = null; modelState = 'failed'; throw e; });
+  // 模型就绪/失败时更新提示（不管是后台预加载还是点击后加载）
+  mpReady.then(() => onModelReady(), () => onModelFailed());
   return mpReady;
+}
+function onModelReady() {
+  if (!cameraLive()) return; // 摄像头没开：等用户点按钮
+  camState = 'on'; gestureEnabled = true; setCamBtn();
+  debugInfo.innerText = '摄像头已开启，伸出手试试';
+  setCamTip('摄像头已开启：✊ 握拳聚成树 · 🖐️ 张掌散成星云 · 🤏 捏合放大照片', 'ok', 6000);
+  if (!predictRunning) { predictRunning = true; predictLoop(); }
+}
+function onModelFailed() {
+  if (!cameraLive()) return;
+  camState = 'camonly'; gestureEnabled = false; setCamBtn();
+  setCamTip(MODEL_FAIL_TIP + '（点「📷 重试手势」再试）', 'warn');
 }
 const DENIED_TIP = '摄像头未允许：在浏览器地址栏旁的设置 / 权限里允许摄像头，再点「📷 开手势」';
 async function startGestures() {
   video = document.getElementById('webcam');
   try {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { const e = new Error('当前打开方式不能用摄像头'); e.name = 'InsecureError'; throw e; }
-    // 先请求摄像头（必须在点击后尽快调用，手机浏览器才会弹权限框），模型在后台同时加载
-    const modelP = prepareModel(); modelP.catch(() => {});
+    // 先立刻请求摄像头（必须在点击后尽快调用，手机浏览器才会弹权限框）
     let stream;
-    try { stream = await withTimeout(navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }), 30000, '摄像头授权超时'); }
+    try { stream = await withTimeout(navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }), 60000, '摄像头授权超时'); }
     catch (e) { if (e.name === 'OverconstrainedError') stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); else throw e; }
     camStream = stream; video.srcObject = stream; await video.play().catch(() => {});
     const showCam = () => { if (video.srcObject && video.readyState >= 2) camWrap.classList.add('cam-on'); };
     video.addEventListener('playing', showCam); video.addEventListener('loadeddata', showCam); showCam();
     stream.getVideoTracks().forEach(tr => tr.addEventListener('ended', () => { camWrap.classList.remove('cam-on'); }));
-    setCamTip('摄像头已打开，正在准备手势识别…');
-    try { handLandmarker = await modelP; }
-    catch (e) {
-      camState = 'unavailable'; gestureEnabled = false; stopCamera(); setCamBtn();
-      setCamTip('手势识别加载失败，请检查网络后再点「📷 开手势」，也可直接用下方按钮', 'warn');
-      return;
-    }
-    camState = 'on'; gestureEnabled = true; setCamBtn();
-    debugInfo.innerText = '摄像头已开启，伸出手试试';
-    setCamTip('摄像头已开启：✊ 握拳聚成树 · 🖐️ 张掌散成星云 · 🤏 捏合放大照片', 'ok', 6000);
-    if (!predictRunning) { predictRunning = true; predictLoop(); }
+    // 摄像头已打开并显示预览；模型在后台加载，不阻塞、失败也不关摄像头
+    if (modelState === 'ready' && handLandmarker) { onModelReady(); return; }
+    camState = 'camonly'; setCamBtn();
+    setCamTip(MODEL_LOADING_TIP(modelAttempt || 1));
+    prepareModel().catch(() => {});
   } catch (e) {
     console.warn('摄像头不可用：', e.name, e.message);
     stopCamera();
