@@ -58,11 +58,22 @@
     font-size: 13px; letter-spacing: 2px; opacity: 0; transition: opacity .4s; white-space: nowrap; text-shadow: 0 0 10px rgba(0,0,0,.8); }
 
   .gesture-hint { position: absolute; left: 26px; bottom: 210px; color: rgba(214,178,90,.6); font-size: 11px; line-height: 1.8; letter-spacing: 1px; }
-  #webcam-wrapper { position: fixed; bottom: 26px; left: 26px; width: 200px; height: 150px; z-index: 12;
+  #webcam-wrapper { display: none; position: fixed; bottom: 26px; left: 26px; width: 200px; height: 150px; z-index: 12;
     border: 1px solid rgba(214,178,90,.45); border-radius: 10px; overflow: hidden; background: #000; pointer-events: none;
     box-shadow: 0 0 24px rgba(0,0,0,.9); transition: opacity .5s; }
   #webcam { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); opacity: .85; }
   #debug-info { position: absolute; bottom: 5px; left: 6px; right: 6px; color: rgba(236,208,138,.9); font-size: 10px; letter-spacing: 1px; }
+  #webcam-wrapper.cam-on { display: block; }
+  #cam-tip { position: absolute; left: 50%; transform: translateX(-50%); top: clamp(118px, 17vh, 170px); z-index: 11;
+    max-width: min(88vw, 460px); width: max-content; padding: 9px 16px; border-radius: 14px; text-align: center;
+    background: rgba(14,10,4,.82); border: 1px solid rgba(230,196,106,.6); color: #f3dc9c; font-size: 13px; line-height: 1.6; letter-spacing: .5px;
+    box-shadow: 0 0 22px rgba(0,0,0,.55), 0 0 14px rgba(232,190,90,.18); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    pointer-events: auto; transition: opacity .35s; }
+  #cam-tip b { color: #fff1c4; }
+  #cam-tip.warn { border-color: rgba(255,140,110,.75); color: #ffd9c8; }
+  #cam-tip.ok { border-color: rgba(150,220,150,.7); }
+  #cam-tip.hide { opacity: 0; pointer-events: none; }
+  @media (max-width: 720px), (max-aspect-ratio: 4/5) { #cam-tip { top: clamp(104px, 15vh, 140px); font-size: 12.5px; padding: 8px 12px; } }
   .ui-hidden { opacity: 0 !important; pointer-events: none !important; }
 
   @media (max-width: 720px), (max-aspect-ratio: 4/5) {
@@ -106,9 +117,10 @@
     <button type="button" class="mode-btn active" data-mode="TREE">✊ 聚成树</button>
     <button type="button" class="mode-btn" data-mode="SCATTER">🖐️ 散成星云</button>
     <button type="button" class="mode-btn" data-mode="FOCUS">🤏 放大照片</button>
-    <button type="button" class="mode-btn active" id="btn-cam">📷 手势开</button>
+    <button type="button" class="mode-btn" id="btn-cam">📷 开手势</button>
   </div>
 </div>
+<div id="cam-tip">📷 <b>想用手势控制？</b>点下方「📷 开手势」，在弹窗里点「允许」使用摄像头。<br>不用手势也没关系，下方按钮一样能玩</div>
 <div id="webcam-wrapper"><video id="webcam" autoplay playsinline muted></video><div id="debug-info">摄像头初始化中…</div></div>
 
 <script type="module">
@@ -432,20 +444,23 @@ const frameGeo = new RoundedBoxGeometry(CARD_W + 0.18, CARD_H + 0.18, 0.07, 2, 0
 const photoGeo = new THREE.PlaneGeometry(CARD_W, CARD_H);
 const pinGeo = new THREE.SphereGeometry(0.09, 16, 12);
 function cardTexture(img) {
-  const tex = canvasTex(768, 960, (g, w, h) => {
-    const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#f6eedd'); bg.addColorStop(1, '#e6d8bb'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    const X = 40, Y = 40, W = w - 80, H = 730;
+  const tex = canvasTex(512, 640, (g, w, h) => {
+    g.scale(w / 768, h / 960); // 以 768x960 的设计坐标绘制，纹理本身 512x640（宽为 2 的幂，手机 GPU 友好）
+    const W0 = 768, H0 = 960;
+    const bg = g.createLinearGradient(0, 0, 0, H0); bg.addColorStop(0, '#f6eedd'); bg.addColorStop(1, '#e6d8bb'); g.fillStyle = bg; g.fillRect(0, 0, W0, H0);
+    const X = 40, Y = 40, W = W0 - 80, H = 730;
     const sa = img.width / img.height, da = W / H; let sw, sh, sx, sy;
     if (sa > da) { sh = img.height; sw = sh * da; sx = (img.width - sw) / 2; sy = 0; }
     else { sw = img.width; sh = sw / da; sx = 0; sy = (img.height - sh) * 0.38; } // 竖图偏上裁，保留人脸
     g.drawImage(img, sx, sy, sw, sh, X, Y, W, H);
-    const v = g.createRadialGradient(w / 2, Y + H / 2, H * 0.35, w / 2, Y + H / 2, H * 0.75);
+    const v = g.createRadialGradient(W0 / 2, Y + H / 2, H * 0.35, w / 2, Y + H / 2, H * 0.75);
     v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(30,15,0,.22)'); g.fillStyle = v; g.fillRect(X, Y, W, H);
     g.strokeStyle = '#b8913a'; g.lineWidth = 3; g.strokeRect(X - 6, Y - 6, W + 12, H + 12);
     g.textAlign = 'center'; g.fillStyle = '#a07a2a';
-    g.font = 'italic 46px "Snell Roundhand", "Brush Script MT", "Didot", "Times New Roman", serif'; g.fillText('Merry Christmas', w / 2, 852);
-    g.font = '30px "Songti SC", "STSong", "Noto Serif SC", serif'; g.fillStyle = '#8c6a24'; g.fillText('圣 诞 快 乐', w / 2, 908);
+    g.font = 'italic 46px "Snell Roundhand", "Brush Script MT", "Didot", "Times New Roman", serif'; g.fillText('Merry Christmas', W0 / 2, 852);
+    g.font = '30px "Songti SC", "STSong", "Noto Serif SC", serif'; g.fillStyle = '#8c6a24'; g.fillText('圣 诞 快 乐', W0 / 2, 908);
   });
+  tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; // 非 2 的幂高度在部分手机上开 mipmap 会变黑
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy(); return tex;
 }
 function addCard(img) {
@@ -458,10 +473,44 @@ function addCard(img) {
   const card = { group, photo, frameMat, photoMat, f: 0, idx: cards.length };
   photo.userData.card = card; cards.push(card); cardGroup.add(group);
 }
-function loadImage(src) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; }); }
+function loadImage(src, timeout = 20000) {
+  return new Promise((res, rej) => {
+    const im = new Image();
+    const t = setTimeout(() => { im.onload = im.onerror = null; im.src = ''; rej(new Error('照片加载超时')); }, timeout);
+    im.onload = () => { clearTimeout(t); if (im.naturalWidth) res(im); else rej(new Error('照片为空')); };
+    im.onerror = () => { clearTimeout(t); rej(new Error('照片加载失败')); };
+    im.decoding = 'async'; im.src = src;
+  });
+}
+async function loadImageRetry(src, tries = 5) {
+  let err;
+  for (let k = 0; k < tries; k++) {
+    const u = k === 0 ? src : src + (src.includes('?') ? '&' : '?') + 'retry=' + k + '_' + Date.now();
+    try { return await loadImage(u); } catch (e) { err = e; await new Promise(r => setTimeout(r, 600 * (k + 1))); }
+  }
+  throw err;
+}
+// 回退：照片始终加载不出来时，放一张写着祝福的拍立得，保证树上有卡片
+function fallbackPhoto(i) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 544; const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 0, 544); bg.addColorStop(0, '#1d3b2a'); bg.addColorStop(1, '#0d1f16'); g.fillStyle = bg; g.fillRect(0, 0, 512, 544);
+  g.textAlign = 'center'; g.fillStyle = '#f1d58a'; g.font = '120px serif'; g.fillText('🎄', 256, 260);
+  g.font = '56px "Songti SC", "STSong", serif'; g.fillText('圣诞快乐', 256, 380);
+  return c;
+}
+let nextSlot = 0;
 async function loadPhotos() {
-  const results = await Promise.allSettled(PHOTOS.map(loadImage));
-  results.forEach((r, i) => { if (r.status === 'fulfilled') addCard(r.value); else console.warn('照片加载失败，已跳过', PHOTOS[i]); });
+  // 每张照片一加载好就挂上卡片，慢的照片不拖累其他照片
+  window.__photosLoaded = 0;
+  const slots = PHOTOS.map(() => null);
+  await Promise.all(PHOTOS.map(async (src, i) => {
+    let img = null;
+    try { img = await loadImageRetry(src); window.__photosLoaded++; }
+    catch (e) { console.warn('照片多次加载失败，使用回退卡片', src, e.message); }
+    slots[i] = { img };
+    // 按顺序挂卡：前面的都有结果了，就把连续的一段按原顺序加入
+    while (nextSlot < slots.length && slots[nextSlot]) { const it = slots[nextSlot]; addCard(it.img || fallbackPhoto(nextSlot)); nextSlot++; }
+  }));
 }
 
 // ================= 氛围：雪 / 星空 / 星云 =================
@@ -544,6 +593,24 @@ function updateSolids(t) {
   floorGlow.material.opacity = 0.38 * (1 - mixCur); ringPoints.visible = true;
 }
 const center = new THREE.Vector3(), camDir = new THREE.Vector3(), camUp = new THREE.Vector3();
+// 竖屏正面排布：每项 [相对镜头的水平偏角(弧度), 树高比例, 离树表面的外扩]
+const FRONT_SLOTS_11 = [
+  [-0.62, 0.76, 1.3], [ 0.62, 0.76, 1.3],
+  [-1.02, 0.585, 1.5], [ 0.0, 0.585, 1.7], [ 1.02, 0.585, 1.5],
+  [-1.02, 0.40, 1.5], [ 0.0, 0.40, 1.8], [ 1.02, 0.40, 1.5],
+  [-1.02, 0.215, 1.5], [ 0.0, 0.215, 1.8], [ 1.02, 0.215, 1.5],
+];
+function frontSlot(i, n) {
+  if (n === 11) return FRONT_SLOTS_11[i];
+  // 其他数量：按行排，每行最多 3 张，左右对称
+  const rows = Math.max(1, Math.ceil(n / 3)); let k = 0, row = 0;
+  const per = []; for (let r = 0; r < rows; r++) per.push(Math.floor(n / rows) + (r < n % rows ? 1 : 0));
+  while (i >= k + per[row]) { k += per[row]; row++; }
+  const j = i - k, m = per[row];
+  const off = m === 1 ? 0 : (j / (m - 1) - 0.5) * (m === 2 ? 1.24 : 2.04);
+  const hh = rows === 1 ? 0.45 : 0.76 - 0.545 * row / (rows - 1);
+  return [off, hh, Math.abs(off) < 0.1 ? 1.8 : 1.5];
+}
 function updateCards(dt, t) {
   const n = cards.length; if (!n) return;
   camera.getWorldDirection(camDir); camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
@@ -553,17 +620,27 @@ function updateCards(dt, t) {
   const fScale = Math.min((camera.aspect < 0.8 ? 0.5 : 0.56) * vH / CARD_H, 0.8 * vH * camera.aspect / CARD_W);
   const camToC = _v2.copy(camera.position).sub(center); const camDistC = camToC.length(); camToC.normalize();
   focusGlobal = 0;
+  // 镜头在水平面上相对树的方位角（+z 为镜头方向时为 0）
+  const camAz = Math.atan2(camera.position.x - center.x, camera.position.z - center.z);
+  const portrait = camera.aspect < 0.8;
   cards.forEach((c, i) => {
-    // 树上：黄金角螺旋分布
-    const hh = 0.13 + 0.6 * (n > 1 ? i / (n - 1) : 0.5);
-    const a = i * 2.39996 + 0.5, r = coneR(hh) + 1.15;
-    const treeL = _v.set(Math.cos(a) * r, TREE.base + hh * TREE.height, Math.sin(a) * r);
+    let treeW;
+    if (portrait) {
+      // 竖屏：照片固定排在树的正面（相对镜头），不跟着树转，避免转到树背后被挡住
+      const [off, hh, rr] = frontSlot(i, n);
+      const ang = camAz + off, r = coneR(hh) + rr;
+      treeW = new THREE.Vector3(center.x + Math.sin(ang) * r, TREE.base + hh * TREE.height + Math.sin(t * 0.7 + i) * 0.05, center.z + Math.cos(ang) * r);
+    } else {
+      // 横屏：黄金角螺旋分布，跟着树转
+      const hh = 0.13 + 0.6 * (n > 1 ? i / (n - 1) : 0.5);
+      const a = i * 2.39996 + 0.5, r = coneR(hh) + 1.15;
+      treeW = _v.set(Math.cos(a) * r, TREE.base + hh * TREE.height, Math.sin(a) * r).clone().applyMatrix4(mainGroup.matrixWorld);
+    }
     // 星云：环绕的照片环
     const sa = (i / n) * Math.PI * 2, sr = GAL_R * 0.72 * PU.uGalScale.value;
-    const scatL = new THREE.Vector3(Math.cos(sa) * sr, PU.uGalCenter.value.y + Math.sin(i * 2.1) * 1.2 * PU.uGalScale.value, Math.sin(sa) * sr);
+    const scatW = new THREE.Vector3(Math.cos(sa) * sr, PU.uGalCenter.value.y + Math.sin(i * 2.1) * 1.2 * PU.uGalScale.value, Math.sin(sa) * sr).applyMatrix4(mainGroup.matrixWorld);
     const e = mixFor(0.2 + 0.5 * i / n);
-    const local = treeL.clone().lerp(scatL, e); local.y += Math.sin(e * Math.PI) * 2;
-    const world = local.applyMatrix4(mainGroup.matrixWorld);
+    const world = treeW.lerp(scatW, e); world.y += Math.sin(e * Math.PI) * 2;
     // 聚焦动画
     const target = (STATE.mode === 'FOCUS' && i === STATE.focusIndex) ? 1 : 0;
     c.f += clamp(target - c.f, -dt / 0.95, dt / 0.95);
@@ -575,9 +652,10 @@ function updateCards(dt, t) {
     c.group.quaternion.copy(dummy.quaternion).multiply(_q).slerp(camera.quaternion, ef);
     const base = (0.72 + (camera.aspect < 0.8 ? 0.0 : 0.4) * e) * CARD_SHRINK;
     c.group.scale.setScalar(base + (fScale - base) * ef);
-    // 背面卡片稍淡，突出前景
+    // 背面卡片稍淡，突出前景；竖屏正面排布时保持清晰
     const facing = _v.copy(world).sub(center).normalize().dot(camToC);
     let op = 0.55 + 0.45 * clamp(facing * 0.8 + 0.6, 0, 1);
+    if (portrait) op = op + (1 - op) * (1 - e);
     op = op + (1 - op) * ef;
     c.photoMat.opacity = op; c.frameMat.opacity = op;
     c.group.renderOrder = ef > 0.01 ? 20 : 0;
@@ -635,12 +713,45 @@ function hideLoader() { window.__treeReady = true; const l = document.getElement
 
 // ================= 交互 =================
 const debugInfo = document.getElementById('debug-info');
-let gestureEnabled = true;
+let gestureEnabled = false; // 摄像头由用户点「📷 开手势」后再打开
 document.querySelectorAll('.mode-btn[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 const camBtn = document.getElementById('btn-cam');
-camBtn.addEventListener('click', () => { gestureEnabled = !gestureEnabled; camBtn.classList.toggle('active', gestureEnabled);
-  camBtn.textContent = gestureEnabled ? '📷 手势开' : '📷 手势关'; document.getElementById('webcam-wrapper').style.opacity = gestureEnabled ? 1 : 0.25;
-  if (!gestureEnabled) { STATE.hand.detected = false; debugInfo.innerText = '手势已关闭（仍可用按钮）'; } });
+const camTip = document.getElementById('cam-tip');
+const camWrap = document.getElementById('webcam-wrapper');
+let camTipTimer = 0;
+function setCamTip(html, kind = '', autoHideMs = 0) {
+  clearTimeout(camTipTimer);
+  camTip.innerHTML = html; camTip.className = kind; camTip.classList.remove('hide');
+  if (autoHideMs) camTipTimer = setTimeout(() => camTip.classList.add('hide'), autoHideMs);
+}
+const TIP_INTRO = '📷 <b>想用手势控制？</b>点下方「📷 开手势」，在弹窗里点「允许」使用摄像头。<br>不用手势也没关系，下方按钮一样能玩';
+let camState = 'idle'; // idle | starting | on | denied | unavailable
+let camStream = null;
+function setCamBtn() {
+  const on = camState === 'on' && gestureEnabled;
+  camBtn.classList.toggle('active', on);
+  camBtn.textContent = camState === 'starting' ? '📷 打开中…' : on ? '📷 手势开' : camState === 'on' ? '📷 手势关' : '📷 开手势';
+}
+function stopCamera() {
+  if (camStream) camStream.getTracks().forEach(t => t.stop());
+  camStream = null; if (video) video.srcObject = null;
+  camWrap.classList.remove('cam-on');
+}
+camBtn.addEventListener('click', () => {
+  if (camState === 'starting') { setCamTip('📷 <b>正在打开摄像头…</b><br>如果弹出窗口，请点「允许」', ''); return; }
+  if (camState === 'on') {
+    gestureEnabled = !gestureEnabled;
+    camWrap.style.opacity = gestureEnabled ? 1 : 0.25;
+    if (!gestureEnabled) { STATE.hand.detected = false; setCamTip('📷 手势已关闭，可以用下方按钮玩。再点「📷 手势关」可重新打开', '', 4000); }
+    else setCamTip('📷 手势已开启，伸出手试试：✊ 聚成树 · 🖐️ 散成星云 · 🤏 放大照片', 'ok', 5000);
+    setCamBtn(); return;
+  }
+  // idle / denied / unavailable：立刻给出反馈，再去请求
+  gestureEnabled = true;
+  camState = 'starting'; setCamBtn();
+  setCamTip('📷 <b>正在打开摄像头…</b><br>如果弹出窗口，请点「允许」');
+  startGestures();
+});
 window.addEventListener('keydown', e => { const k = e.key.toLowerCase();
   if (k === 'h') ['ui-layer', 'webcam-wrapper'].forEach(id => document.getElementById(id).classList.toggle('ui-hidden'));
   if (k === '1') setMode('TREE'); if (k === '2') setMode('SCATTER'); if (k === '3') setMode('FOCUS'); if (k === 'escape') exitFocus(); });
@@ -662,19 +773,63 @@ window.addEventListener('resize', fit);
 // ================= 手势（MediaPipe，本地加载，失败不影响画面）=================
 function withTimeout(p, ms, msg) { return Promise.race([Promise.resolve(p), new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]); }
 let handLandmarker = null, video = null, lastVideoTime = -1, pending = null, pendingCount = 0;
-async function initGestures() {
-  video = document.getElementById('webcam');
-  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw new Error('需要 localhost 或 HTTPS 才能用摄像头');
-  const mp = await withTimeout(import('@mediapipe/tasks-vision'), 10000, '手势库加载超时');
-  const vision = await withTimeout(mp.FilesetResolver.forVisionTasks('./libs/mediapipe/wasm'), 10000, '手势库加载超时');
-  const opts = d => ({ baseOptions: { modelAssetPath: './libs/mediapipe/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 1 });
-  try { handLandmarker = await withTimeout(mp.HandLandmarker.createFromOptions(vision, opts('GPU')), 12000, '模型加载超时'); }
-  catch (_) { handLandmarker = await withTimeout(mp.HandLandmarker.createFromOptions(vision, opts('CPU')), 12000, '模型加载超时'); }
-  const stream = await withTimeout(navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 } } }), 30000, '摄像头授权超时');
-  video.srcObject = stream; await video.play().catch(() => {});
-  debugInfo.innerText = '摄像头已开启，伸出手试试';
-  predictLoop();
+// 预先在后台加载手势模型，点按钮时就不用再等
+let mpReady = null;
+function prepareModel() {
+  if (mpReady) return mpReady;
+  mpReady = (async () => {
+    const mp = await withTimeout(import('@mediapipe/tasks-vision'), 20000, '手势库加载超时');
+    const vision = await withTimeout(mp.FilesetResolver.forVisionTasks('./libs/mediapipe/wasm'), 20000, '手势库加载超时');
+    const opts = d => ({ baseOptions: { modelAssetPath: './libs/mediapipe/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 1 });
+    try { return await withTimeout(mp.HandLandmarker.createFromOptions(vision, opts('GPU')), 20000, '模型加载超时'); }
+    catch (_) { return await withTimeout(mp.HandLandmarker.createFromOptions(vision, opts('CPU')), 20000, '模型加载超时'); }
+  })().catch(e => { mpReady = null; throw e; });
+  return mpReady;
 }
+const DENIED_TIP = '🚫 <b>摄像头没有被允许</b><br>请点浏览器地址栏旁的「锁 / ⓘ / 设置」图标 → 权限（网站设置）→ 摄像头 → 允许，然后<b>再点一次「📷 开手势」</b>。<br>不用手势也没关系，下方按钮一样能玩';
+async function startGestures() {
+  video = document.getElementById('webcam');
+  try {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { const e = new Error('当前打开方式不能用摄像头'); e.name = 'InsecureError'; throw e; }
+    // 先请求摄像头（必须在点击后尽快调用，手机浏览器才会弹权限框），模型在后台同时加载
+    const modelP = prepareModel(); modelP.catch(() => {});
+    let stream;
+    try { stream = await withTimeout(navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }), 30000, '摄像头授权超时'); }
+    catch (e) { if (e.name === 'OverconstrainedError') stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); else throw e; }
+    camStream = stream; video.srcObject = stream; await video.play().catch(() => {});
+    const showCam = () => { if (video.srcObject && video.readyState >= 2) camWrap.classList.add('cam-on'); };
+    video.addEventListener('playing', showCam); video.addEventListener('loadeddata', showCam); showCam();
+    stream.getVideoTracks().forEach(tr => tr.addEventListener('ended', () => { camWrap.classList.remove('cam-on'); }));
+    setCamTip('📷 摄像头已打开，<b>正在准备手势识别…</b>');
+    try { handLandmarker = await modelP; }
+    catch (e) {
+      camState = 'unavailable'; gestureEnabled = false; stopCamera(); setCamBtn();
+      setCamTip('⚠️ 手势识别加载失败，请检查网络后<b>再点一次「📷 开手势」</b>。<br>下方按钮一样能玩', 'warn');
+      return;
+    }
+    camState = 'on'; gestureEnabled = true; setCamBtn();
+    debugInfo.innerText = '摄像头已开启，伸出手试试';
+    setCamTip('✅ <b>摄像头已开启</b>，伸出手试试：✊ 握拳聚成树 · 🖐️ 张掌散成星云 · 🤏 捏合放大照片', 'ok', 6000);
+    if (!predictRunning) { predictRunning = true; predictLoop(); }
+  } catch (e) {
+    console.warn('摄像头不可用：', e.name, e.message);
+    stopCamera();
+    const n = e.name || '';
+    if (/NotAllowed|Permission|Security/i.test(n) && n !== 'InsecureError') {
+      camState = 'denied'; setCamTip(DENIED_TIP, 'warn');
+    } else if (/NotFound|DevicesNotFound|Overconstrained/i.test(n)) {
+      camState = 'unavailable'; setCamTip('📷 <b>没有找到可用的摄像头</b><br>可以用下方按钮玩：✊ 聚成树 · 🖐️ 散成星云 · 🤏 放大照片', 'warn');
+    } else if (/NotReadable|TrackStart|AbortError/i.test(n)) {
+      camState = 'denied'; setCamTip('⚠️ <b>摄像头被其他应用占用或无法启动</b><br>请关闭其他正在用摄像头的应用，<b>再点一次「📷 开手势」</b>。下方按钮一样能玩', 'warn');
+    } else if (n === 'InsecureError') {
+      camState = 'unavailable'; setCamTip('📷 当前打开方式不能用摄像头（需要 https 链接）。<br>可以用下方按钮玩', 'warn');
+    } else {
+      camState = 'denied'; setCamTip('⚠️ <b>摄像头没有打开</b>（' + (e.message || n) + '）<br>请<b>再点一次「📷 开手势」</b>，并在弹窗里点「允许」。下方按钮一样能玩', 'warn');
+    }
+    gestureEnabled = false; setCamBtn();
+  }
+}
+let predictRunning = false;
 function predictLoop() {
   if (handLandmarker && gestureEnabled && video.readyState >= 2 && video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
@@ -702,7 +857,7 @@ function processGestures(res) {
 // ================= 启动 =================
 fit();
 animate();
-await loadPhotos();
+await loadPhotos(); // 场景已在渲染，这里只等照片卡片
 const pm = params.get('mode');
 if (pm) {
   const instant = params.has('instant');
@@ -710,8 +865,16 @@ if (pm) {
   if (pm.startsWith('focus')) { setMode('FOCUS', +(params.get('i') || 0)); if (instant) cards.forEach((c, i) => c.f = i === STATE.focusIndex ? 1 : 0); }
 }
 window.__setMode = setMode; window.__photosReady = cards.length;
-initGestures().catch(e => { console.warn('手势不可用：', e.message); debugInfo.innerText = '手势不可用，请用下方按钮（' + e.message + '）';
-  if (/HTTPS|授权|Permission|NotAllowed|NotFound/i.test(e.message + e.name)) document.getElementById('webcam-wrapper').style.display = 'none'; });
+// 不再自动打开摄像头：页面一打开就显示提示，等用户点「📷 开手势」
+if (camState === 'idle') setCamTip(TIP_INTRO);
+setCamBtn();
+if (navigator.permissions?.query) navigator.permissions.query({ name: 'camera' }).then(st => {
+  const upd = () => { if (camState !== 'idle' && camState !== 'denied') return;
+    if (st.state === 'denied') { camState = 'denied'; setCamTip(DENIED_TIP, 'warn'); setCamBtn(); } };
+  upd(); st.onchange = upd;
+}).catch(() => {});
+// 后台预加载手势模型（不影响画面）
+setTimeout(() => { if (window.isSecureContext && navigator.mediaDevices?.getUserMedia) prepareModel().catch(() => {}); }, 1500);
 </script>
 <script>
   // 兜底：主模块没启动时不再无限转圈
